@@ -1,6 +1,6 @@
 import { ObjectId, type Filter } from "mongodb";
 
-import { trainCollection, type NewTrain, type Train } from "./model.ts";
+import { trainCollection, type NewTrain, type Train } from "./train.model.ts";
 
 export type TrainFilter = {
   origin?: string;
@@ -30,12 +30,14 @@ const loadTrains = async (filter?: TrainFilter): Promise<Train[]> => {
 
   // `createdBy` is internal ownership metadata and is not part of the public
   // train search response.
-  return trainCollection.find(query, { projection: { createdBy: 0 } }).toArray();
+  return trainCollection
+    .find(query, { projection: { createdBy: 0 } })
+    .toArray();
 };
 
 const createTrain = async (
   input: NewTrain,
-  createdBy: string
+  createdBy: string,
 ): Promise<Train> => {
   const now = new Date().toISOString();
   const train: Train = {

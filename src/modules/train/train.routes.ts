@@ -1,17 +1,17 @@
 import { Router } from "express";
 
-// import { requireRole } from "../../middleware/require-role.ts";
-import trainController from "../train/controller.ts";
+
+import { requireRole } from "../../middleware/require-role.ts";
+import trainController from "./train.controller.ts";
 
 export const trainRouter = Router();
 
-// Public train search stays open to everyone.
+// Create a new all train
 trainRouter.get("/", trainController.getAllTrains);
 
-// PERM-007: Operator and Admin create trains. The creator is taken from the
-// session and stored with the train.
+// Create a new train
 trainRouter.post(
   "/",
-  // requireRole("OPERATOR", "ADMIN"),
+  requireRole("OPERATOR", "ADMIN"),
   trainController.createTrain,
 );

@@ -1,8 +1,8 @@
 import type { Request, Response } from "express";
 
 import { sendError } from "../../lib/http-error.ts";
-import type { NewTrain } from "./model.ts";
-import trainService from "./service.ts";
+import trainService from "./train.service.ts";
+import type { NewTrain } from "./train.model.ts";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
