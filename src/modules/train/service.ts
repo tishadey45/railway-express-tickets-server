@@ -1,0 +1,59 @@
+import { ObjectId, type Filter } from "mongodb";
+
+import { trainCollection, type NewTrain, type Train } from "./model.ts";
+
+export type TrainFilter = {
+  origin?: string;
+  destination?: string;
+};
+
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const loadTrains = async (filter?: TrainFilter): Promise<Train[]> => {
+  const query: Filter<Train> = {};
+
+  // Basic route search: case-insensitive partial station names. Dated-service
+  // matching stays deferred under DAMB-001.
+  if (filter?.origin) {
+    query.origin = {
+      $regex: escapeRegex(filter.origin),
+      $options: "i",
+    };
+  }
+  if (filter?.destination) {
+    query.destination = {
+      $regex: escapeRegex(filter.destination),
+      $options: "i",
+    };
+  }
+
+  // `createdBy` is internal ownership metadata and is not part of the public
+  // train search response.
+  return trainCollection.find(query, { projection: { createdBy: 0 } }).toArray();
+};
+
+const createTrain = async (
+  input: NewTrain,
+  createdBy: string
+): Promise<Train> => {
+  const now = new Date().toISOString();
+  const train: Train = {
+    _id: new ObjectId().toHexString(),
+    ...input,
+    timezone: "Asia/Dhaka",
+    capacity: 100,
+    confirmedCount: 0,
+    createdBy,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await trainCollection.insertOne(train);
+  return train;
+};
+
+export default {
+  loadTrains,
+  createTrain,
+};
