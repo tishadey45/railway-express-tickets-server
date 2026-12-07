@@ -19,4 +19,10 @@ trainRouter.post(
 // Get a single train (public).
 trainRouter.get("/:id", trainController.getTrainById);
 
+// Update a train (OPERATOR or ADMIN only).
+trainRouter.patch(
+  "/:id",
+  requireRole("OPERATOR", "ADMIN"),
+  trainController.updateTrain,
+);
 
