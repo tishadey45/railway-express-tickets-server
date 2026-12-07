@@ -32,3 +32,4 @@ trainRouter.delete(
   requireRole("OPERATOR", "ADMIN"),
   trainController.deleteTrain,
 );
+
