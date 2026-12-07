@@ -35,6 +35,14 @@ const loadTrains = async (filter?: TrainFilter): Promise<Train[]> => {
     .toArray();
 };
 
+const findTrainById = async (id: string): Promise<Train | null> => {
+  // `createdBy` is hidden from the public single-train response too.
+  return trainCollection.findOne(
+    { _id: id },
+    { projection: { createdBy: 0 } },
+  );
+};
+
 const createTrain = async (
   input: NewTrain,
   createdBy: string,
@@ -55,7 +63,28 @@ const createTrain = async (
   return train;
 };
 
+const updateTrain = async (
+  id: string,
+  changes: Partial<NewTrain>,
+): Promise<Train | null> => {
+  // `updatedAt` is always server-managed, so it is applied here (never trusted
+  // from the request body).
+  return trainCollection.findOneAndUpdate(
+    { _id: id },
+    { $set: { ...changes, updatedAt: new Date().toISOString() } },
+    { returnDocument: "after", projection: { createdBy: 0 } },
+  );
+};
+
+const deleteTrain = async (id: string): Promise<boolean> => {
+  const result = await trainCollection.deleteOne({ _id: id });
+  return result.deletedCount === 1;
+};
+
 export default {
   loadTrains,
+  findTrainById,
   createTrain,
+  updateTrain,
+  deleteTrain,
 };

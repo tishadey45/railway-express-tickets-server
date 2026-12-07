@@ -15,3 +15,8 @@ trainRouter.post(
   requireRole("OPERATOR", "ADMIN"),
   trainController.createTrain,
 );
+
+// Get a single train (public).
+trainRouter.get("/:id", trainController.getTrainById);
+
+
