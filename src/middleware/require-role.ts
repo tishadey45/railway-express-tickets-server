@@ -10,8 +10,9 @@ import { verifyAccessToken } from "../lib/jwt.ts";
 import { isUserRole, type UserRole } from "../modules/identity/user.model.ts";
 
 /**
- * Verifies the `Authorization: Bearer <token>` header, stores the authenticated
- * user on `res.locals.session`, and (optionally) enforces the allowed roles.
+ * Verifies the `Authorization: Bearer <token>` header (legacy HS256 JWT),
+ * stores the authenticated user on `res.locals.session`, and (optionally)
+ * enforces the allowed roles.
  */
 export function requireRole(...allowedRoles: UserRole[]): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {

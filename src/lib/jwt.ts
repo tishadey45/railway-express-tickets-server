@@ -24,7 +24,9 @@ export function signAccessToken(payload: AccessTokenPayload): string {
 
 export function verifyAccessToken(token: string): AccessTokenPayload | null {
   try {
-    const decoded = jwt.verify(token, getSecret());
+    const decoded = jwt.verify(token, getSecret(), {
+      algorithms: ["HS256"],
+    });
     if (typeof decoded === "string") {
       return null;
     }
