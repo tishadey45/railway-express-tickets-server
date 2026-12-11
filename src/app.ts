@@ -22,6 +22,8 @@ app.use(
 app.all('/api/auth/*splat', toNodeHandler(auth));
 
 app.use(express.json());
+// SSLCommerz posts callbacks as application/x-www-form-urlencoded.
+app.use(express.urlencoded({ extended: true }));
 
 app.use('/api/v1', router);
 

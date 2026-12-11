@@ -4,37 +4,52 @@ import type {
   RequestHandler,
   Response,
 } from "express";
+import { fromNodeHeaders } from "better-auth/node";
 
+import { auth } from "../auth/auth.ts";
 import { sendError } from "../lib/http-error.ts";
-import { verifyAccessToken } from "../lib/jwt.ts";
 import { isUserRole, type UserRole } from "../modules/identity/user.model.ts";
 
 /**
- * Verifies the `Authorization: Bearer <token>` header (legacy HS256 JWT),
- * stores the authenticated user on `res.locals.session`, and (optionally)
- * enforces the allowed roles.
+ * Verifies the Better Auth session (from the session cookie), stores the
+ * authenticated user on `res.locals.session`, and (optionally) enforces roles.
+ *
+ * The role is read from the server-side Better Auth session — never from the
+ * client-supplied data.
  */
 export function requireRole(...allowedRoles: UserRole[]): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const header = req.headers.authorization;
+  return async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    let session: Awaited<ReturnType<typeof auth.api.getSession>>;
 
-    if (!header || !header.startsWith("Bearer ")) {
+    try {
+      session = await auth.api.getSession({
+        headers: fromNodeHeaders(req.headers),
+      });
+    } catch {
       sendError(res, 401, "UNAUTHENTICATED", "Authentication required.");
       return;
     }
 
-    const token = header.slice("Bearer ".length).trim();
-    const payload = token ? verifyAccessToken(token) : null;
-
-    if (!payload || !isUserRole(payload.role)) {
-      sendError(res, 401, "UNAUTHENTICATED", "Invalid or expired token.");
+    if (!session?.user) {
+      sendError(res, 401, "UNAUTHENTICATED", "Authentication required.");
       return;
     }
 
-    // Shape must match what trainController.createTrain reads.
-    res.locals.session = { user: { id: payload.sub, role: payload.role } };
+    const role = (session.user as { role?: unknown }).role;
+    if (!isUserRole(role)) {
+      // Authenticated, but has no valid application role.
+      sendError(res, 403, "FORBIDDEN", "Insufficient permissions.");
+      return;
+    }
 
-    if (allowedRoles.length > 0 && !allowedRoles.includes(payload.role)) {
+    // Shape expected by existing controllers (trainController.createTrain).
+    res.locals.session = { user: { id: session.user.id, role } };
+
+    if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
       sendError(res, 403, "FORBIDDEN", "Insufficient permissions.");
       return;
     }
