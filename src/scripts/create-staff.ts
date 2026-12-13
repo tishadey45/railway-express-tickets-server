@@ -49,14 +49,17 @@ async function main(): Promise<void> {
   }
 
   try {
-    const result = await auth.api.createUser({
+    // The admin plugin's inferred role union only lists its built-in roles, but
+    // the server-side call accepts any role string while `roles` is unset.
+    const params = {
       body: {
         name: APPROVED_NAME,
         email,
         password,
         role: APPROVED_ROLE,
       },
-    });
+    } as unknown as Parameters<typeof auth.api.createUser>[0];
+    const result = await auth.api.createUser(params);
 
     const user = (result as { user?: { id?: string; email?: string; role?: string } })
       .user;
