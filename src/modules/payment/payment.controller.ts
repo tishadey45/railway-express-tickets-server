@@ -158,22 +158,53 @@ function respondProcessed(
   }
 }
 
+const DEFAULT_CLIENT_HOST_URL = "http://localhost:3000";
+
+/**
+ * Resolves a safe frontend origin for post-payment browser redirects.
+ * Only http(s) origins are accepted; anything missing or malformed falls back
+ * to the local default so a bad value can never become an open redirect.
+ */
+function clientBaseUrl(): string {
+  const raw = process.env.CLIENT_HOST_URL?.trim();
+  if (!raw) {
+    return DEFAULT_CLIENT_HOST_URL;
+  }
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return DEFAULT_CLIENT_HOST_URL;
+    }
+    return url.origin;
+  } catch {
+    return DEFAULT_CLIENT_HOST_URL;
+  }
+}
+
+/** 303 → the SPA result page. Browser-facing only; never used for IPN. */
+function redirectToClient(res: Response, path: string): void {
+  res.redirect(303, `${clientBaseUrl()}${path}`);
+}
+
 const handleSuccess = async (req: Request, res: Response) => {
   const result = await paymentService.processNotification(notificationBody(req));
-  respondProcessed(res, result);
+  const paid =
+    result.status === "confirmed" || result.status === "already_final";
+  redirectToClient(res, paid ? "/payment/success" : "/payment/failure");
 };
 
+// IPN is server-to-server: it always answers with JSON and never redirects.
 const handleIpn = async (req: Request, res: Response) => {
   const result = await paymentService.processNotification(notificationBody(req));
   respondProcessed(res, result);
 };
 
 const handleFail = async (_req: Request, res: Response) => {
-  res.json({ received: true, outcome: "NO_OP" });
+  redirectToClient(res, "/payment/failure");
 };
 
 const handleCancel = async (_req: Request, res: Response) => {
-  res.json({ received: true, outcome: "NO_OP" });
+  redirectToClient(res, "/payment/cancel");
 };
 
 export default {
