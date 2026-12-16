@@ -28,3 +28,4 @@ function parseMajorString(value: string): number | null {
 
   return Number.isSafeInteger(minor) ? minor : null;
 }
+

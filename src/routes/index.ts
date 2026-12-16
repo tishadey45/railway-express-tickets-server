@@ -7,6 +7,8 @@ import { trainRouter } from "../modules/train/train.routes.ts";
 
 const router = Router();
 
+
+
 router.use('/train', trainRouter);
 router.use('/payment', paymentRouter);
 router.use('/availability', availabilityRouter);
