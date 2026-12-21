@@ -4,6 +4,7 @@ import { sendError } from "../../lib/http-error.ts";
 import { isUserRole, type UserRole } from "../identity/user.model.ts";
 import bookingService, { isValidIdempotencyKey } from "./booking.service.ts";
 import type { Ticket } from "./booking.model.ts";
+import { toPublicBooking, toPublicBookings } from "./booking.presenter.ts";
 
 const ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const MAX_PASSENGER_NAME_LENGTH = 80;
@@ -174,11 +175,11 @@ const createBooking = async (req: Request, res: Response) => {
 
   switch (result.status) {
     case "created":
-      res.status(201).json({ data: result.booking });
+      res.status(201).json({ data: toPublicBooking(result.booking) });
       return;
     case "replayed":
       res.setHeader("Idempotency-Replayed", "true");
-      res.status(201).json({ data: result.booking });
+      res.status(201).json({ data: toPublicBooking(result.booking) });
       return;
     case "train_not_found":
       sendError(res, 404, "NOT_FOUND", "Train not found.");
@@ -210,7 +211,7 @@ const listMyBookings = async (_req: Request, res: Response) => {
   }
 
   const bookings = await bookingService.listMyBookings(userId);
-  res.json({ data: bookings });
+  res.json({ data: toPublicBookings(bookings) });
 };
 
 /**
@@ -270,7 +271,7 @@ const listBookings = async (req: Request, res: Response) => {
   const totalPages = Math.ceil(result.totalItems / pageSize);
 
   res.json({
-    data: result.bookings,
+    data: toPublicBookings(result.bookings),
     pagination: {
       page,
       pageSize,
@@ -301,7 +302,7 @@ const getBookingById = async (req: Request, res: Response) => {
     return;
   }
 
-  res.json({ data: booking });
+  res.json({ data: toPublicBooking(booking) });
 };
 
 export default {
