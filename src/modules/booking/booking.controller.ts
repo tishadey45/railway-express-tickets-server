@@ -1,11 +1,14 @@
 import type { Request, Response } from "express";
 
 import { sendError } from "../../lib/http-error.ts";
-import bookingService from "./booking.service.ts";
+import { isUserRole, type UserRole } from "../identity/user.model.ts";
+import bookingService, { isValidIdempotencyKey } from "./booking.service.ts";
 import type { Ticket } from "./booking.model.ts";
 
 const ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const MAX_PASSENGER_NAME_LENGTH = 80;
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
 
 // Only these fields are accepted from the client. Anything else (notably
 // userId, status, providerTransactionId, totalPaid, bookingReference and
@@ -93,11 +96,55 @@ const getSessionUserId = (res: Response): string | null => {
   return typeof session?.user?.id === "string" ? session.user.id : null;
 };
 
+const getSessionViewer = (
+  res: Response,
+): { userId: string; role: UserRole } | null => {
+  const session = res.locals.session as
+    | { user?: { id?: unknown; role?: unknown } }
+    | undefined;
+  const userId =
+    typeof session?.user?.id === "string" ? session.user.id : null;
+  const role = session?.user?.role;
+  if (!userId || !isUserRole(role)) {
+    return null;
+  }
+  return { userId, role };
+};
+
+const parsePositiveInteger = (
+  value: unknown,
+  fallback: number,
+  max?: number,
+): number | null => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "string" || !/^\d+$/.test(value)) {
+    return null;
+  }
+  const parsed = Number.parseInt(value, 10);
+  if (parsed < 1 || (max !== undefined && parsed > max)) {
+    return null;
+  }
+  return parsed;
+};
+
 const createBooking = async (req: Request, res: Response) => {
   // Ownership always comes from the verified session, never the request body.
   const userId = getSessionUserId(res);
   if (!userId) {
     sendError(res, 401, "UNAUTHENTICATED", "Authentication required.");
+    return;
+  }
+
+  const idempotencyKey = req.get("Idempotency-Key");
+  if (!isValidIdempotencyKey(idempotencyKey)) {
+    sendError(
+      res,
+      400,
+      "VALIDATION_ERROR",
+      "Idempotency-Key header must be a UUIDv4.",
+    );
     return;
   }
 
@@ -122,10 +169,15 @@ const createBooking = async (req: Request, res: Response) => {
     trainId: validated.value.trainId,
     quantity: validated.value.quantity,
     tickets: validated.value.tickets,
+    idempotencyKey,
   });
 
   switch (result.status) {
     case "created":
+      res.status(201).json({ data: result.booking });
+      return;
+    case "replayed":
+      res.setHeader("Idempotency-Replayed", "true");
       res.status(201).json({ data: result.booking });
       return;
     case "train_not_found":
@@ -137,6 +189,14 @@ const createBooking = async (req: Request, res: Response) => {
         409,
         "QUANTITY_EXCEEDS_AVAILABILITY",
         `Only ${result.remainingSeats} seat(s) remain. Availability is advisory until payment succeeds.`,
+      );
+      return;
+    case "idempotency_key_reuse":
+      sendError(
+        res,
+        409,
+        "IDEMPOTENCY_KEY_REUSE",
+        "Idempotency key was already used with a different payload.",
       );
       return;
   }
@@ -153,9 +213,77 @@ const listMyBookings = async (_req: Request, res: Response) => {
   res.json({ data: bookings });
 };
 
+/**
+ * Role-scoped, paginated list. Also backs `GET /train/:trainId` (staff only),
+ * where `trainId` comes from the route params. `userId` and `role` are always
+ * read from the verified session, never from query parameters.
+ */
+const listBookings = async (req: Request, res: Response) => {
+  const viewer = getSessionViewer(res);
+  if (!viewer) {
+    sendError(res, 401, "UNAUTHENTICATED", "Authentication required.");
+    return;
+  }
+
+  const page = parsePositiveInteger(req.query.page, 1);
+  const pageSize = parsePositiveInteger(
+    req.query.pageSize,
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+  );
+
+  if (page === null || pageSize === null) {
+    sendError(
+      res,
+      400,
+      "VALIDATION_ERROR",
+      `page must be a positive integer and pageSize must be between 1 and ${MAX_PAGE_SIZE}.`,
+    );
+    return;
+  }
+
+  const trainIdValue = req.params.trainId ?? req.query.trainId;
+  let trainId: string | undefined;
+  if (trainIdValue !== undefined) {
+    if (
+      typeof trainIdValue !== "string" ||
+      !ID_PATTERN.test(trainIdValue)
+    ) {
+      sendError(
+        res,
+        400,
+        "VALIDATION_ERROR",
+        "trainId must be a 24-character hexadecimal id.",
+      );
+      return;
+    }
+    trainId = trainIdValue;
+  }
+
+  const result = await bookingService.listBookings({
+    userId: viewer.userId,
+    role: viewer.role,
+    page,
+    pageSize,
+    ...(trainId ? { trainId } : {}),
+  });
+  const totalPages = Math.ceil(result.totalItems / pageSize);
+
+  res.json({
+    data: result.bookings,
+    pagination: {
+      page,
+      pageSize,
+      totalItems: result.totalItems,
+      totalPages,
+      hasNext: page < totalPages,
+    },
+  });
+};
+
 const getBookingById = async (req: Request, res: Response) => {
-  const userId = getSessionUserId(res);
-  if (!userId) {
+  const viewer = getSessionViewer(res);
+  if (!viewer) {
     sendError(res, 401, "UNAUTHENTICATED", "Authentication required.");
     return;
   }
@@ -167,7 +295,7 @@ const getBookingById = async (req: Request, res: Response) => {
     return;
   }
 
-  const booking = await bookingService.getBookingByIdForUser(id, userId);
+  const booking = await bookingService.getBookingForViewer(id, viewer);
   if (!booking) {
     sendError(res, 404, "NOT_FOUND", "Booking not found.");
     return;
@@ -179,5 +307,6 @@ const getBookingById = async (req: Request, res: Response) => {
 export default {
   createBooking,
   listMyBookings,
+  listBookings,
   getBookingById,
 };

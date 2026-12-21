@@ -39,10 +39,15 @@ export interface Booking {
   /** Matches the existing Train `_id` (a 24-char hex string). */
   trainId: string;
   /**
-   * Server-generated opaque transaction id sent to SSLCommerz. Also the
-   * idempotency correlation key. Always present.
+   * Server-generated opaque transaction id sent to SSLCommerz. Always present.
+   * Kept separate from the client Idempotency-Key.
    */
   providerTransactionId: string;
+  /**
+   * Client-supplied UUIDv4 Idempotency-Key, stored once per created booking.
+   * Optional because bookings created before P2 do not have it.
+   */
+  idempotencyKey?: string;
   status: BookingStatus;
   quantity: number;
   tickets: Ticket[];
@@ -87,6 +92,16 @@ export async function ensureBookingIndexes(): Promise<void> {
     {
       unique: true,
       partialFilterExpression: { bookingReference: { $type: "string" } },
+    },
+  );
+
+  // P2 idempotency: at most one booking per (passenger, Idempotency-Key).
+  // Partial so bookings created before idempotency keys existed never collide.
+  await bookingsCollection.createIndex(
+    { userId: 1, idempotencyKey: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { idempotencyKey: { $type: "string" } },
     },
   );
 }
